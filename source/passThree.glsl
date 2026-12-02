@@ -26,7 +26,7 @@ HitInfo marchRay(const in Ray ray) {
         cameraRay.origin += cameraRay.direction * mappedSceneSDF.dist;
 
         // Map the current scene from the new ray origin
-        mappedSceneSDF = map(cameraRay.origin);
+        // mappedSceneSDF = map(cameraRay.origin);
 
         // Update the total distance traveled
         totalDistanceTravelled += mappedSceneSDF.dist;
@@ -55,10 +55,11 @@ vec3 estimateNormal(const in Ray ray, const in HitInfo originalHit) {
     vec3 rayPosition = ray.origin + ray.direction * originalHit.dist;
 
     vec2 e = vec2(1.0, -1.0) * 0.5773 * 0.0005;
-    return normalize(e.xyy * map(rayPosition + e.xyy).dist +
-                     e.yyx * map(rayPosition + e.yyx).dist +
-                     e.yxy * map(rayPosition + e.yxy).dist +
-                     e.xxx * map(rayPosition + e.xxx).dist);
+    // return normalize(e.xyy * map(rayPosition + e.xyy).dist +
+    //                 e.yyx * map(rayPosition + e.yyx).dist +
+    //                  e.yxy * map(rayPosition + e.yxy).dist +
+    //                  e.xxx * map(rayPosition + e.xxx).dist);
+    return vec3(0.0, 1.0, 0.0);
 }
 
 // Do the bounce logic for the path tracing
@@ -149,6 +150,8 @@ vec3 colorScene(const in Ray ray, vec2 fragCoord) {
 }
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+
+    discard;
 
     // Set the seed for use later
     setSeed(fragCoord, uint(iFrame), iChannel3);

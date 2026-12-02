@@ -1,0 +1,43 @@
+
+## Outline
+
+- There is one texture used for BVH data, layed out as so
+	- Pixel 0->3 contains whole container flags
+		- 0 - AABB Min
+		- 1 - AABB Max
+		- 2 - Scene Metadata
+			- R - Node Type - Leaf or not
+			- G - Root Left Node
+			- B - Root Right Node
+			- A - ==🟠Empty==
+		- 3 - Primitive Specific Data Points
+	- Past that
+		- 4i + 0 - AABB Min
+		- 4i + 1 - AABB Max
+		- 4i + 2 - AABB Metadata
+		- 4i + 3 - Primitive Specific Data Points
+- AABB Metadata
+	- R - Node Type - Leaf node or not
+	- G - Left Node
+	- B - Right Node
+	- A - ==🟠Empty==
+- Execution for BVH Building
+	- For the first pixel, test the whole tree to get the needed flags
+	- After that, evaluate in post-order using a counter
+	- Evaluate needed SDFs and operations using buildSDF
+	- Returns BVHBuilderInfo
+- Execution for BVH Traversal
+	- Fetch the current node's bounds & metadata
+	- Switch INTERNAL
+		- Check left/right bounds, see which intersects
+		- Evaluate the needed SDFs
+		- Follow path
+	- Switch LEAF
+		- Read the primitive-specific data
+		- Switch from the primitive type & evaluate SDF 
+			- Uses evaluate SDF
+			- Returns SDFInfo
+- Scene descriptor
+	- Built by macros
+	- Macros link to buildSDF / buildOperation functions
+	- Handles the BVH & BVH handles evaluationW

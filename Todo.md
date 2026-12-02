@@ -88,6 +88,7 @@ This file contains information to store for this project, including:
     - I may have to add it to processBounce()
 - See if I can pre-calculate the FOV + cameraDist during runtime
 - Change all of the flags for sdfs and stuff into a boolean
+- Neural SDFs [link](https://www.shadertoy.com/view/wtVyWK)
 
 ## Checklists
 ---

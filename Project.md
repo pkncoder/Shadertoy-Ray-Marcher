@@ -250,7 +250,6 @@ This is a ray marcher made to run on shadertoy as an online demo.
     - Changes input vec3 "srgb" into rgb color space
   - ACESFilm(vec3 inputColor) -> ==vec3==
     - Tone maps the inputColor and returns the output color
-
 ## Files
 
 - [[Todo|Todo.md]] - Contains important todos, goals, and checklists for use during development
