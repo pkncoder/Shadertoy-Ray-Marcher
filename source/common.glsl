@@ -5,25 +5,25 @@ precision highp float;
 // ----------------- Settings -----------------
 
 // Ray Marching
-#define MAX_STEPS_RAY_MARCHING 148
+#define MAX_STEPS_RAY_MARCHING 80
 
 // Render
-#define SKYBOX_COLOR_MULT vec3(0.1)
+#define SKYBOX_COLOR_MULT vec3(0.5)
 
 #define MAX_BOUNCES 10
-#define SAMPLES 5
+#define SAMPLES 1
 
 #define MIN_BOUNCE_BEFORE_RUSSIAN_ROULETTE 3
 
 #define ANTI_ALIASING 0
 
-#define ACCUM 0
+#define ACCUM 1
 
 // Camera Settings
-#define CAMERA_CENTER vec3(0.0, 0.0, 0.0)
+#define CAMERA_CENTER vec3(0.0, 0.0, 5.0)
 #define CAMERA_Z_OFFSET 5.0
 
-#define FOV 65.0
+#define FOV 90.0
 
 #define INITIAL_CAMERA_YAW 0.0
 #define INITIAL_CAMERA_PITCH 0.0
@@ -32,11 +32,24 @@ precision highp float;
 // Post Processing
 
 // Switches
-#define EXPOSURE 1
-#define TONE_MAPPING 1
-#define SRGB 1
+#define EXPOSURE 0
+#define TONE_MAPPING 0
+#define SRGB 0
+#define FOG 0
+#define VIGNETTE 0
 
+// Settings
 #define EXPOSURE_FACTOR 1.0
+
+#define FOG_COLOR vec3(0.6, 0.1, 0.2)
+#define FOG_DENSITY 0.6
+#define FOG_ALPHA 0.7
+
+#define VIGNETTE_COLOR vec3(0.0)
+#define VIGNETTE_RADIUS 1.8
+#define VIGNETTE_SOFTNESS 2.0
+
+// ----------------- Definitions -----------------
 
 // ----------------- Numbers -----------------
 
@@ -59,6 +72,12 @@ precision highp float;
 
 // Distance limiters
 #define FAR 50.0
+
+// ID definitions
+#define SPHERE_ID 0
+#define BOX_ID 1
+
+#define UNION_ID 0
 
 // ----------------- Structs -----------------
 
@@ -89,11 +108,15 @@ struct HitInfo {
 struct SDFInfo {
     float dist;
     int materialID;
-    vec3 aabbMin;
-    vec3 aabbMax;
-    bool written;
-    int reachedCount;
 };
+
+struct DebugInfo {
+    int stepsTaken;
+    int boxTests;
+    int textureFetches;
+    int sdfEvaluations;
+    bool temp;
+} debug;
 
 // ----------------- Global Values -----------------
 
@@ -240,45 +263,57 @@ bool unpackGBuffer(const in Ray ray, out HitInfo hit, out Material material,
     float encodedID = gBuffer.w;
 
     // Set hit info
-    hit.hit = true;
+    hit.hit = dist < FAR;
     hit.dist = dist;
     hit.normal = unpackNormal(gBuffer.xy); // Unpack the normal
     hit.hitPosition = ray.origin + ray.direction * hit.dist;
 
-    // Check for a background/sky miss
-    if (dist >= FAR) {
-        return false;
-    }
-
     // Send out the material
     fetchMaterial(material, int(gBuffer.w));
 
-    return true;
+    return hit.hit;
 }
 
 // ----------------- Intersection Functions -----------------
 
-SDFInfo sphereSDF(vec3 rayPosition, vec3 center, float radius, int materialID) {
+SDFInfo sphereSDF(vec3 rayPosition, vec3 center, float radius) {
     SDFInfo sdfInfo;
 
-    float sdfDist = length(center - rayPosition) - radius;
+    sdfInfo.dist = length(center - rayPosition) - radius;
 
-    sdfInfo.materialID = materialID;
-    sdfInfo.dist = sdfDist;
+    debug.sdfEvaluations++;
 
     return sdfInfo;
 }
 
-SDFInfo boxSDF(vec3 rayPosition, vec3 center, vec3 bounds, int materialID) {
+SDFInfo boxSDF(vec3 rayPosition, vec3 center, vec3 bounds) {
     SDFInfo sdfInfo;
 
     vec3 q = abs(center - rayPosition) - bounds;
-    float sdfDist = length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
+    sdfInfo.dist = length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
 
-    sdfInfo.materialID = materialID;
-    sdfInfo.dist = sdfDist;
+    debug.sdfEvaluations++;
 
     return sdfInfo;
+}
+
+// https://www.reddit.com/r/opengl/comments/8ntzz5/fast_glsl_ray_box_intersection/
+vec2 rayBoxIntersection(const Ray r, const vec3 boxMin, const vec3 boxMax) {
+    vec3 tbot = 1.0 / r.direction * (boxMin - r.origin);
+    vec3 ttop = 1.0 / r.direction * (boxMax - r.origin);
+    vec3 tmin = min(ttop, tbot);
+    vec3 tmax = max(ttop, tbot);
+    vec2 t = max(tmin.xx, tmin.yz);
+    float t0 = max(t.x, t.y);
+    t = min(tmax.xx, tmax.yz);
+    float t1 = min(t.x, t.y);
+    // hit.tmin = t0;
+    // hit.tmax = t1;
+    bool didHit = t1 > max(t0, 0.0);
+
+    debug.boxTests++;
+
+    return didHit ? vec2(t0, t1) : vec2(FAR);
 }
 
 // ----------------- Entity Operations & Modifiers -----------------
@@ -295,171 +330,154 @@ SDFInfo unionOperation(SDFInfo objectA, SDFInfo objectB) {
     return sdfInfo;
 }
 
-SDFInfo aabbSDF(vec3 rayPosition, vec3 aabbMin, vec3 aabbMax, int materialID) {
-    vec3 center = (aabbMin + aabbMax) * 0.5;
-    vec3 bounds = (aabbMax - aabbMin) * 0.5;
-    return boxSDF(rayPosition, center, bounds, materialID);
+struct NodeInfo {
+    vec3 aabbMin, aabbMax;
+    int leftNodeIndex, rightNodeIndex;
+    vec4 params1, params2;
+    bool leaf;
+    int index;
+};
+
+NodeInfo getNode(int nodeID, sampler2D accelerationTexture) {
+    NodeInfo node;
+    node.index = nodeID;
+
+    vec4 aabbNodeLeft =
+        texelFetch(accelerationTexture, ivec2(nodeID * 4, 0), 0);
+    vec4 aabbNodeRight =
+        texelFetch(accelerationTexture, ivec2(nodeID * 4 + 1, 0), 0);
+
+    node.aabbMin = aabbNodeLeft.rgb;
+    node.aabbMax = aabbNodeRight.rgb;
+
+    node.leftNodeIndex = int(aabbNodeLeft.a);
+    node.rightNodeIndex = int(aabbNodeRight.a);
+
+    node.params1 = texelFetch(accelerationTexture, ivec2(nodeID * 4 + 2, 0), 0);
+    node.params2 = texelFetch(accelerationTexture, ivec2(nodeID * 4 + 3, 0), 0);
+
+    node.leaf = node.leftNodeIndex == -1;
+
+    debug.textureFetches += 4;
+
+    return node;
 }
+
+// SDFInfo map(const in Ray ray, const in sampler2D accelerationData, int
+// startingNodeID, bool stopOnFirstLeaf) {
+//     SDFInfo sdfInfo;
+//     sdfInfo.dist = FAR;
+
+//     NodeInfo node;
+//     int currentNode = 0;
+//     int rightNodeStack[16];
+//     int stackPointer = -1;
+
+//     for (int i = 0; i < 16; i++) {
+
+//         if (stackPointer == -2) break;
+
+//         node = getNode(currentNode, accelerationData);
+//         if (rayBoxIntersection(ray, node.aabbMin, node.aabbMax) == FAR) {
+//             // If it is a leaf, just go to the next node, otherwise pop a
+//             node off the stack currentNode = node.leaf ? currentNode + 1 :
+//             rightNodeStack[stackPointer--]; continue;
+//         }
+
+//         // Check to see if this is a leaf
+//         if (node.leaf) {
+
+//             float currentNodeDistance = 0.0;
+//             int currentNodeObjectID = int(node.params2.a) % 100;
+
+//             switch (currentNodeObjectID) {
+//                 case SPHERE_ID:
+//                     currentNodeDistance = sphereSDF(ray.origin,
+//                     node.params1.xyz, node.params1.a).dist; break;
+//                 case BOX_ID:
+//                     currentNodeDistance = boxSDF(ray.origin,
+//                     node.params1.xyz, node.params2.xyz).dist; break;
+//                 default:
+//                     break;
+//             }
+
+//             // Do sdf eval - temp to render the bounding boxes
+//             sdfInfo.materialID = sdfInfo.dist < currentNodeDistance ?
+//             sdfInfo.materialID : int(node.params2.a / 100.0); sdfInfo.dist =
+//             min(sdfInfo.dist, currentNodeDistance); sdfInfo.nodeID =
+//             sdfInfo.dist < currentNodeDistance ? sdfInfo.nodeID :
+//             currentNode;
+
+//             //if (stopOnFirstLeaf) return sdfInfo;
+
+//         } else {
+//             // Push this node to the stack
+//             rightNodeStack[++stackPointer] = node.rightNodeIndex;
+//         }
+
+//         currentNode++;
+//     }
+
+//     return sdfInfo;
+// }
+
+// // Run the ray marching (sphere tracing) algorithm
+// HitInfo marchRay(const in Ray cameraRay, const in sampler2D accelerationData)
+// {
+
+//     Ray ray = cameraRay;
+//     HitInfo hitInfo;
+//     hitInfo.hit = false;
+
+//     // Save the total distance travelled
+//     float totalDistanceTravelled = 0.0;
+
+//     SDFInfo mappedSceneSDF;
+//     mappedSceneSDF.dist = 0.0;
+//     mappedSceneSDF.nodeID = 0;
+
+//     // Loop until broken or max steps have been reached
+//     for (int i = 0; i < MAX_STEPS_RAY_MARCHING; i++) {
+//         // Step forward the ray by the last itteration's travel distance
+//         ray.origin += ray.direction * mappedSceneSDF.dist;
+
+//         // Map the current scene from the new ray origin
+//         mappedSceneSDF = map(ray, accelerationData, mappedSceneSDF.nodeID,
+//         mappedSceneSDF.nodeID != 0);
+
+//         // Update the total distance traveled
+//         totalDistanceTravelled += mappedSceneSDF.dist;
+
+//         // No hit condition
+//         if (totalDistanceTravelled >= FAR) break;
+
+//         // Hit condition
+//         if (mappedSceneSDF.dist < EPSILON) {
+//             hitInfo.hit = true;
+//             hitInfo.dist = totalDistanceTravelled;
+//             hitInfo.hitPosition = ray.origin;
+//             hitInfo.materialID = mappedSceneSDF.materialID;
+//             break;
+//         }
+//     }
+
+//     return hitInfo;
+// }
+
+// // Estimate the normal with a 4-tap - code taken from iq
+// vec3 estimateNormal(const in Ray ray, const in HitInfo originalHit, const in
+// sampler2D accelerationData) {
+//     vec3 rayPosition = ray.origin + ray.direction * originalHit.dist;
+
+//     const vec2 k = vec2(1,-1);
+//     return normalize( k.xyy*map(Ray(rayPosition + k.xyy*EPSILON,
+//     ray.direction), accelerationData, 0, false).dist +
+//                       k.yyx*map(Ray(rayPosition + k.yyx*EPSILON,
+//                       ray.direction), accelerationData, 0, false).dist +
+//                       k.yxy*map(Ray(rayPosition + k.yxy*EPSILON,
+//                       ray.direction), accelerationData, 0, false).dist +
+//                       k.xxx*map(Ray(rayPosition + k.xxx*EPSILON,
+//                       ray.direction), accelerationData, 0, false).dist);
+// }
 
 // ----------------- BVH Builder -----------------
-
-#define NODE_STRIDE 4
-
-#define OPPERATION_STACK_SIZE 16
-
-#define PIXEL_DATA_ARRAY_SIZE 128
-
-// Globals
-
-vec4 scenePixelDataArray[PIXEL_DATA_ARRAY_SIZE];
-
-int currentNodeIndex = -1;
-
-int opperationStack[OPPERATION_STACK_SIZE];
-int opperationStackIndex = -1;
-
-int pushOpp(int opperationNodeID) {
-
-    // Increase stack Id and then "push" the node on the stack
-    opperationStack[++opperationStackIndex] = opperationNodeID;
-
-    return opperationNodeID;
-}
-
-void popOpp() {
-
-    int opperationNodePixelIndex =
-        opperationStack[opperationStackIndex] * NODE_STRIDE;
-
-    // Fetch the l/r node aabbs
-    vec3 leftAABBMin =
-        scenePixelDataArray
-            [int(scenePixelDataArray[opperationNodePixelIndex].a) * NODE_STRIDE]
-                .xyz;
-    vec3 leftAABBMax =
-        scenePixelDataArray[int(scenePixelDataArray[opperationNodePixelIndex]
-                                    .a) *
-                                NODE_STRIDE +
-                            1]
-            .xyz;
-
-    vec3 rightAABBMin =
-        scenePixelDataArray
-            [int(scenePixelDataArray[opperationNodePixelIndex + 1].a) *
-             NODE_STRIDE]
-                .xyz;
-    vec3 rightAABBMax =
-        scenePixelDataArray
-            [int(scenePixelDataArray[opperationNodePixelIndex + 1].a) *
-                 NODE_STRIDE +
-             1]
-                .xyz;
-
-    // Calc and set the current stack's aabbs
-    scenePixelDataArray[opperationNodePixelIndex].xyz =
-        min(leftAABBMin, rightAABBMin);
-    scenePixelDataArray[opperationNodePixelIndex + 1].xyz =
-        min(leftAABBMax, rightAABBMax);
-
-    // Decrease stack id
-    opperationStackIndex--;
-}
-
-void set(int setNodeIndex) {
-
-    int nodeStartingPixelIndex =
-        opperationStack[opperationStackIndex] * NODE_STRIDE;
-
-    // Check the opperation's left node to see if it has been written yet
-    if (scenePixelDataArray[nodeStartingPixelIndex].a ==
-        -1.0) { // Set left node index
-        scenePixelDataArray[nodeStartingPixelIndex].a = float(setNodeIndex);
-    } else { // Set right node index
-        scenePixelDataArray[nodeStartingPixelIndex + 1].a = float(setNodeIndex);
-    }
-}
-
-int buildSphere(vec3 center, float radius, int materialID) {
-
-    // Increase node id
-    currentNodeIndex++;
-    int nodeStartingPixelIndex = currentNodeIndex * NODE_STRIDE;
-
-    // Calc and set the aabb
-    scenePixelDataArray[nodeStartingPixelIndex] =
-        vec4(center - vec3(radius), -1);
-    scenePixelDataArray[nodeStartingPixelIndex + 1] =
-        vec4(center + vec3(radius), -1);
-
-    /*
-      0 - vec4(aabbMin, empty)
-      1 - vec4(aabbMax, empty)
-      2 - vec4(center, radius)
-      3 - vec4(empty, materialID)
-    */
-
-    // Set parameters
-    scenePixelDataArray[nodeStartingPixelIndex + 2] = vec4(center, radius);
-    scenePixelDataArray[nodeStartingPixelIndex + 3] =
-        vec4(vec3(0.0), materialID);
-
-    return currentNodeIndex;
-}
-
-int buildBox(vec3 center, vec3 bounds, int materialID) {
-
-    // Increase node id
-    currentNodeIndex++;
-    int nodeStartingPixelIndex = currentNodeIndex * NODE_STRIDE;
-
-    // Calc and set the aabb
-    scenePixelDataArray[nodeStartingPixelIndex] = vec4(center - bounds, -1);
-    scenePixelDataArray[nodeStartingPixelIndex + 1] = vec4(center + bounds, -1);
-
-    /*
-      0 - vec4(aabbMin, empty)
-      1 - vec4(aabbMax, empty)
-      2 - vec4(center, empty)
-      3 - vec4(bounds, materialID)
-    */
-
-    // Set parameters
-    scenePixelDataArray[nodeStartingPixelIndex + 2] = vec4(center, 0.0);
-    scenePixelDataArray[nodeStartingPixelIndex + 3] = vec4(bounds, materialID);
-
-    return currentNodeIndex;
-}
-
-int buildUnion() {
-
-    // Increase node id
-    currentNodeIndex++;
-    int nodeStartingPixelIndex = currentNodeIndex * NODE_STRIDE;
-
-    // Set parameters
-
-    /*
-      0 - vec4(aabbMin, leftNode)
-      1 - vec4(aabbMax, rightNode)
-      2 - vec4(params1)
-      3 - vec4(params2)
-    */
-
-    scenePixelDataArray[nodeStartingPixelIndex] = vec4(vec3(0.0), -1);
-    scenePixelDataArray[nodeStartingPixelIndex + 1] = vec4(vec3(0.0), -1);
-
-    return currentNodeIndex;
-}
-
-#define SCENE(tree)                                                            \
-    void buildBVH() {                                                          \
-        (tree                                                                  \
-    }
-
-#define SPHERE(center, radius, materialID) buildSphere(center, radius, materialID));
-#define BOX(center, bounds, materialID) buildBox(center, bounds, materialID));
-
-#define UNION(objectA, objectB) pushOpp(buildUnion())); set(objectA set(objectB popOpp();
-
-SCENE(UNION(SPHERE(vec3(0.8, 0.3, 0.8), 0.4, 0),
-            BOX(vec3(0.2, 0.6, 0.5), vec3(0.6, 0.1, 0.9), 0)))

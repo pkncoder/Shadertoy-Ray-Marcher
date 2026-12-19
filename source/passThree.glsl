@@ -1,66 +1,14 @@
 #include "common.glsl"
 
+HitInfo marchRay(Ray ray, sampler2D acc) {
+    HitInfo hit;
+    return hit;
+}
+vec3 estimateNormal(const in Ray ray, const in HitInfo originalHit,
+                    const in sampler2D accelerationData) {
+    return vec3(0.0);
+}
 const float KEY_SPACE = 32.5 / 256.0;
-
-// Run the ray marching (sphere tracing) algorithm
-HitInfo marchRay(const in Ray ray) {
-
-    // Clone the immutable ray to be used mutabily
-    Ray cameraRay = ray;
-
-    // Setup the base hit information
-    HitInfo hitInfo;
-    hitInfo.hit = false;
-
-    // Save the total distance travelled
-    float totalDistanceTravelled = 0.0;
-
-    // Repeat sdf return info from the mapping function
-    SDFInfo mappedSceneSDF;
-    mappedSceneSDF.dist = 0.0;
-
-    // Loop until broken or max steps have been reached
-    for (int i = 0; i < MAX_STEPS_RAY_MARCHING; i++) {
-
-        // Step forward the ray by the last itteration's travel distance
-        cameraRay.origin += cameraRay.direction * mappedSceneSDF.dist;
-
-        // Map the current scene from the new ray origin
-        // mappedSceneSDF = map(cameraRay.origin);
-
-        // Update the total distance traveled
-        totalDistanceTravelled += mappedSceneSDF.dist;
-
-        // No hit condition
-        if (totalDistanceTravelled > FAR) {
-            break;
-        }
-
-        // Hit condition
-        if (mappedSceneSDF.dist < EPSILON) {
-            hitInfo.hit = true;
-            hitInfo.dist = totalDistanceTravelled;
-            hitInfo.hitPosition = cameraRay.origin;
-            hitInfo.materialID = mappedSceneSDF.materialID;
-            break;
-        }
-    }
-
-    // Final hit info
-    return hitInfo;
-}
-
-// Estimate the normal with a 4-tap - code taken from iq
-vec3 estimateNormal(const in Ray ray, const in HitInfo originalHit) {
-    vec3 rayPosition = ray.origin + ray.direction * originalHit.dist;
-
-    vec2 e = vec2(1.0, -1.0) * 0.5773 * 0.0005;
-    // return normalize(e.xyy * map(rayPosition + e.xyy).dist +
-    //                 e.yyx * map(rayPosition + e.yyx).dist +
-    //                  e.yxy * map(rayPosition + e.yxy).dist +
-    //                  e.xxx * map(rayPosition + e.xxx).dist);
-    return vec3(0.0, 1.0, 0.0);
-}
 
 // Do the bounce logic for the path tracing
 void processBounce(inout Ray ray, const in HitInfo hit,
@@ -109,12 +57,12 @@ vec3 colorScene(const in Ray ray, vec2 fragCoord) {
     // Set starting color and throughput
     vec3 color = material.emmisive;
     vec3 colorMult = material.color;
-
+    return colorMult;
     // Loop over until broken or max bounces - starts at 1 because of g-buffer
     for (int bounce = 1; bounce < MAX_BOUNCES; bounce++) {
 
         // March the ray to get a hit
-        hit = marchRay(cameraRay);
+        hit = marchRay(cameraRay, iChannel2);
 
         // Check for hit
         if (!hit.hit) {
@@ -150,9 +98,7 @@ vec3 colorScene(const in Ray ray, vec2 fragCoord) {
 }
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
-
     discard;
-
     // Set the seed for use later
     setSeed(fragCoord, uint(iFrame), iChannel3);
 

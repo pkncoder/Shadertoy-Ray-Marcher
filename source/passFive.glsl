@@ -37,28 +37,6 @@ vec3 ACESFilm(vec3 inputColor) {
                  0.0f, 1.0f);
 }
 
-/* Copied scene funtion for refrencing
-SCENE(
-    UNION(
-        UNION(
-            SPHERE(vec3(-1.5, 0.0, 4.0), 1.0, 0),
-            UNION(
-                BOX(vec3(0.0, 0.0, 5.0), vec3(1.0), 0),
-                SPHERE(vec3(0.6, 0.6, 4.4), 1.0, 0) - Sphere 2 -
-            )
-        ),
-        SPHERE(vec3(1.4, 1.6, 3.5), 0.4, 1) - Sphere 3 - 2
-    )
-)
-
-SCENE(
-    UNION(
-        SPHERE(vec3(0.8, 0.3, 0.8), 0.4, 0),
-        BOX(vec3(0.2, 0.6, 0.5), vec3(0.6, 0.1, 0.9), 0)
-    )
-)
-*/
-
 vec4 floatingPointErrorAvoidTenths(vec4 v) { return round(v * 10.0); }
 
 vec4 checkScene(int linearFragCoord, int targetLinearFragCoord, vec4 inputColor,
@@ -76,43 +54,17 @@ vec4 checkScene(int linearFragCoord, int targetLinearFragCoord, vec4 inputColor,
 #define CHECK(targetLinearFragCoord, expectedColor)                            \
     color = checkScene(linearFragCoord, targetLinearFragCoord, color,          \
                        expectedColor)
-#define TEST_TIME int(abs(sin(iTime * 0.667) * float(PIXEL_DATA_ARRAY_SIZE)))
+
+#define TEST_TIME int(abs(sin(iTime * 0.667) * 20.0))
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     fragColor.a = 1.0; // Constant alpha color
 
-    // fragColor.rgb = texture(iChannel0, fragCoord / iResolution.xy).rgb;
+    fragColor.rgb = texture(iChannel2, fragCoord / iResolution.xy).rgb;
 
-    // Get the final pass's color
+    // // Get the final pass's color
     // if (fragCoord.x / iResolution.x > 0.5)
-    ///     fragColor.rgb = texture(iChannel2, fragCoord / iResolution.xy).rgb;
-
-    int linearFragCoord = int(fragCoord.x);
-
-    if (true) {
-        vec4 color = texture(iChannel1, fragCoord / iResolution.xy);
-
-        if (true) {
-            CHECK(0, vec4(vec3(-0.4, -0.1, -0.4), 1));
-            CHECK(1, vec4(vec3(1.2, 0.7, 1.4), 2));
-            CHECK(2, vec4(0.0));
-            CHECK(3, vec4(0.0));
-
-            CHECK(4, vec4(vec3(0.4, -0.1, 0.4), -1));
-            CHECK(5, vec4(vec3(1.2, 0.7, 1.2), -1));
-            CHECK(6, vec4(vec3(0.8, 0.3, 0.8), 0.4));
-            CHECK(7, vec4(vec3(0.0), 0));
-
-            CHECK(8, vec4(vec3(-0.4, 0.5, -0.4), -1));
-            CHECK(9, vec4(vec3(0.8, 0.7, 1.4), -1));
-            CHECK(10, vec4(vec3(0.2, 0.6, 0.5), 0));
-            CHECK(11, vec4(vec3(0.6, 0.1, 0.9), 0));
-        }
-
-        fragColor = color;
-
-        return;
-    }
+    //      fragColor.rgb = texture(iChannel2, fragCoord / iResolution.xy).rgb;
 
 #if EXPOSURE == 1
     // Multiply by the exposure
