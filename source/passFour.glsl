@@ -106,7 +106,6 @@ MapInfo map(const in Ray ray, NodeInfo rootNode, int skipNodeIndex) {
             rayBoxIntersection(ray, childLeft.aabbMin, childLeft.aabbMax);
         vec2 aabbDistsRight =
             rayBoxIntersection(ray, childRight.aabbMin, childRight.aabbMax);
-        debug.boxTests += 2;
 
         {
             float oldTestBoundMin = mapInfo.testBoundMin;
@@ -246,7 +245,7 @@ HitInfo marchRay(const in Ray cameraRay) {
         return marchInfo;
 
     NodeInfo targetNode = mappedSceneSDF.closestNode;
-    int targetNodeIndex = -2;
+    int targetNodeIndex = targetNode.index;
     SDFTestInfo targetNodeInfo;
 
     ray.origin += ray.direction * mappedSceneSDF.testBoundMin;
@@ -255,52 +254,70 @@ HitInfo marchRay(const in Ray cameraRay) {
     float aabbRemainingDist =
         mappedSceneSDF.testBoundMax - mappedSceneSDF.testBoundMin;
 
+    debug.tempFloat = -1.0;
+
     float stepLength = 0.0;
+
+    bool mapSceneOverride = false;
 
     // Loop until broken or max steps have been reached
     for (debug.stepsTaken = 0; debug.stepsTaken < MAX_STEPS_RAY_MARCHING;
          debug.stepsTaken++) {
 
-        // Increase the ray by the step length
-        aabbRemainingDist -= stepLength;
         ray.origin += ray.direction * stepLength;
 
-        // Get the target node distance
-        targetNodeInfo = testTargetNode(ray, targetNode, aabbRemainingDist);
+        if (!mapSceneOverride) {
 
-        if (!targetNodeInfo.targetNodeIsValid) {
-            ray.origin += ray.direction * (aabbRemainingDist + EPSILON);
-            totalDistanceTravled += aabbRemainingDist + EPSILON;
+            // Increase the ray by the step length
+            aabbRemainingDist -= stepLength;
+    
+            // Get the target node distance
+            targetNodeInfo = testTargetNode(ray, targetNode, aabbRemainingDist);
+    
+            if (!targetNodeInfo.targetNodeIsValid) {
+                // ray.origin += ray.direction * (aabbRemainingDist + EPSILON);
+                // totalDistanceTravled += aabbRemainingDist + EPSILON;
+    
+                // WARN: skipping targetNodeIndex can cause issues if only
+                // temporarly going through an aabb
+                // mappedSceneSDF = map(ray, rootNode, -2);
+                // if (mappedSceneSDF.dist >= FAR)
+                //     break;
+    
+                // aabbRemainingDist =
+                //     mappedSceneSDF.testBoundMax - mappedSceneSDF.testBoundMin;
+                // debug.tempFloat = aabbRemainingDist;
+                
+                // // if (aabbEnterToExitDist < EPSILON) { debug.temp = true; break; }
+                // targetNode = mappedSceneSDF.closestNode;
+    
+                // // if (targetNode.index == targetNodeIndex) { debug.temp = true;
+                // // break; }
+                // targetNodeIndex = targetNode.index;
+    
+                stepLength = 0.0;
 
-            // WARN: skipping targetNodeIndex can cause issues if only
-            // temporarly going through an aabb
-            mappedSceneSDF = map(ray, rootNode, targetNodeIndex);
-            if (mappedSceneSDF.dist >= FAR)
-                break;
+                mapSceneOverride = true;
+    
+                continue;
+            }
+    
+            // Update the step length for next ittr
+            stepLength = targetNodeInfo.sdf.dist;
+    
+            // Add to the total travel distance
+            totalDistanceTravled += targetNodeInfo.sdf.dist;
+    
+            // Subtract the aabbRemainingDist
+            aabbRemainingDist -= stepLength;
+        } else {
+            mappedSceneSDF = map(ray, rootNode, -2);
 
-            aabbRemainingDist =
-                mappedSceneSDF.testBoundMax - mappedSceneSDF.testBoundMin;
-
-            // if (aabbEnterToExitDist < EPSILON) { debug.temp = true; break; }
-            targetNode = mappedSceneSDF.closestNode;
-
-            // if (targetNode.index == targetNodeIndex) { debug.temp = true;
-            // break; }
-            targetNodeIndex = targetNode.index;
-
-            stepLength = 0.0;
-
-            continue;
         }
+             
+        stepLength = mapSceneOverride ? mappedSceneSDF.dist : targetNodeInfo.sdf.dist;
 
-        // Update the step length for next ittr
-        stepLength = targetNodeInfo.sdf.dist;
-
-        // Add to the total travel distance
-        totalDistanceTravled += targetNodeInfo.sdf.dist;
-
-        // Subtract the aabbRemainingDist
-        aabbRemainingDist -= stepLength;
+        totalDistanceTravled += stepLength;
 
         // Miss condition
         if (totalDistanceTravled >= FAR) {
@@ -308,11 +325,11 @@ HitInfo marchRay(const in Ray cameraRay) {
         }
 
         // Hit condition
-        if (targetNodeInfo.sdf.dist <= EPSILON) {
+        if (stepLength <= EPSILON) {
             marchInfo.hit = true;
             marchInfo.dist = totalDistanceTravled;
             marchInfo.hitPosition = ray.origin;
-            marchInfo.materialID = targetNodeInfo.sdf.materialID;
+            marchInfo.materialID = mapSceneOverride ? mappedSceneSDF.materialID : targetNodeInfo.sdf.materialID;
             break;
         }
     }
@@ -439,16 +456,17 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
     float totalBoxTestDebugRange = 20.0;
     float totalStepsDebugRange = 20.0;
-    float totalTextureFetchesDebugRange = 32.0;
+    float totalTextureFetchesDebugRange = 400.0;
 
     // color += vec3(1.0 / totalBoxTestDebugRange, 0.0, float(debug.boxTests) <
-    // totalBoxTestDebugRange ? 0.0 : 1.0) * float(debug.boxTests);
-    color += vec3(1.0 / totalStepsDebugRange, 0.0,
-                  float(debug.stepsTaken) < totalStepsDebugRange ? 0.0 : 1.0) *
-             float(debug.stepsTaken);
+    //     totalBoxTestDebugRange ? 0.0 : 1.0) * float(debug.boxTests);
+    // color += vec3(1.0 / totalStepsDebugRange, 0.0,
+    //               float(debug.stepsTaken) < totalStepsDebugRange ? 0.0 : 1.0) *
+    //          float(debug.stepsTaken);
     // color += vec3(1.0 / totalTextureFetchesDebugRange, 0.0,
     // float(debug.textureFetches) < totalTextureFetchesDebugRange ? 0.0 : 1.0)
     // * float(debug.textureFetches);
 
-    fragColor = vec4(debug.temp ? vec3(0.0, 1.0, 0.0) : color, 0.0);
+    // debug.tempBoolean = true;
+    fragColor = vec4(false ? vec3(0.0, 1.0, 0.0) : color, 0.0);
 }

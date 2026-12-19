@@ -115,7 +115,9 @@ struct DebugInfo {
     int boxTests;
     int textureFetches;
     int sdfEvaluations;
-    bool temp;
+
+    bool tempBoolean;
+    float tempFloat;
 } debug;
 
 // ----------------- Global Values -----------------
