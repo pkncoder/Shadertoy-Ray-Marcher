@@ -1,4 +1,4 @@
-![[Project 2026-11-26 23.27.35.excalidraw]]# Shadertoy Ray Marcher
+# Shadertoy Ray Marcher
 
 This is a ray marcher made to run on shadertoy as an online demo.
 
@@ -64,6 +64,10 @@ This is a ray marcher made to run on shadertoy as an online demo.
 	- Vignette
 	- Fog
 	- SSAO
+	- Dithering
+	- Posterization
+	- Color overlay filter (ex. grayscale / redscale)
+	- HSV overlay
 - Acceleration structures to greatly speed up the rendering
 
 ## Technical
@@ -259,6 +263,7 @@ This is a ray marcher made to run on shadertoy as an online demo.
 - [Inigo-quilez sdf and sdf operations (3d)](https://iquilezles.org/articles/distfunctions/)
 - [Analytic Normal Solutions from IQ](https://iquilezles.org/articles/distgradfunctions3d/)
 - [fBM with SDFs](https://iquilezles.org/articles/fbmsdf/)
+- [Posterization + Color Pallette modifier](https://www.youtube.com/watch?v=Gjr2CUczDpk)
 
 ## AI Use
 

@@ -44,6 +44,7 @@
 #define VIGNETTE_COLOR vec3(0.0)
 #define VIGNETTE_RADIUS 1.8
 #define VIGNETTE_SOFTNESS 2.0
+
 // Fetch the material of an id from the materials list
 void fetchMaterial(out Material material, int materialID) {
     Material materials[4];

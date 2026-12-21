@@ -1,3 +1,9 @@
+---
+tags:
+  - programing
+  - project
+  - todo
+---
 # Todo.md
 
 This file contains information to store for this project, including:
@@ -6,7 +12,7 @@ This file contains information to store for this project, including:
 - Checklists for use during development
 
 ## Table of Contents
----
+
 <!--toc:start-->
 - [[#Development Phases]]
 - [[#Todos]]
@@ -19,47 +25,16 @@ This file contains information to store for this project, including:
 - [[#Checklists]]
   - [[#Refactor Checklist]]
 <!--toc:end-->
-
-## Development Phases
----
-
-- [x] Phase 1 - Basic Workings & Definitions
-	- [x] Common tab definitions
-	- [x] Hello, Sphere ray marched Output
-- [x] Phase 2
-	- [x] Ray Marched G-Buffer
-	- [x] More sdfs & hard-coded map function
-	- [x] Skybox
-	- [x] Render Pass
-- [ ] Phase 3
-	- [ ] Accelleration
-	- [ ] Scene definition though macros
-	- [ ] Basic operations
-- [ ] Phase 4
-	- [ ] Full operation list minus space-warping ones
-    - [ ] Full post library
-- [ ] Phase 5
-	- [ ] Full implementation of list including space - warping
-	- [ ] Analytical gradient curves
-
 ## Todos
----
 
 ### Todo - Code
 
 - [ ] Add back in initial yaw/pitch on camera default
+- [ ] Add inverseDirection to ray mostly for Ray-AABB
 
 ### Todo - Not Code
 
 - [ ] Figure out how to stop recreating HitInfos in sdfs
-
-### Todo - Future Todos
-
-- [ ] Create a python program to convert my .glsl files into shadertoy compatible files
-	- Get rid of \#includes
-	- Add headers for file metadata and sources
-	- Export into a folder & append the files
-    - Use a project file for how many passes, channel definitions, and extra naming stuff
 
 ### Todo - Editor
 
@@ -68,13 +43,14 @@ This file contains information to store for this project, including:
 	- [ ] error MD013/line-length
     - [ ] error MD007/ul-indent
 
-### Finished Todos
+### Todo - Future Todos
 
-- [x] Figure out how materials will work to distinguish them
-- [x] Figure out how computing the BDRF will work
-
+- [ ] Create a python program to convert my .glsl files into shadertoy compatible files
+	- Get rid of \#includes
+	- Add headers for file metadata and sources
+	- Export into a folder & append the files
+    - Use a project file for how many passes, channel definitions, and extra naming stuff
 ## Ideas
----
 
 - Analytical Gradients for ray marching normals
 - Adding fBM support for texturing materials
@@ -89,17 +65,31 @@ This file contains information to store for this project, including:
 - See if I can pre-calculate the FOV + cameraDist during runtime
 - Change all of the flags for sdfs and stuff into a boolean
 - Neural SDFs [link](https://www.shadertoy.com/view/wtVyWK)
+- Color modifier filter / Art style modifier / color palette modifier
+	- Ex.
+		- Base color modifier
+		- Brightness
+		- Darkness
+		- Tint
+		- Saturation
+	- Add multiple color palette modifiers at the same time
+	- See: [link](https://www.youtube.com/watch?v=wA1KVZ1eOuA)
+- Ray tracer and a path tracer renderer
+- Interference overlay (see the error videos on front-facing flat planes)
+- Only pull the max number of items needed from the bvh texture based on object id
+	- Ex. Union only does 2 calls (min,max)
+	- Ex. SmoothUnion does 3 calls (min,max,params)
+	- Under packing these could 2 fetches (min+max,l/r ids+params)
+	- This could be taken further for primitives like spheres with 1 fetch (params - center+radius)
+	- Again, could reduce fetches / increase space by getting rid of center for just translate
+- Override the scene data array with new nodes once the unions are finished - if need to keep that array
+- Use nested if-statements as the builder for build-bvh
+- Use the pass that just passes on the bvh data after generation to grab root node or leaf node information
+- Bring cone-tracing by advancing across a path in the cone-cast every frame - accumulated throughout
+- Make a global and static debug counter so I can just stick with the one debug list
+- Hold the frag position in global so I can test against it to turn on or off based on position
 
-## Checklists
----
+## Finished Todos
 
-### Refactor Checklist
-
-1. [ ] Fix placement of functions
-2. [ ] Rename things
-3. [ ] Change input params to have in & out
-4. [ ] Add const to input params
-5. [ ] Refactor step by step in code
-6. [ ] Add comments
-7. [ ] Place the \#includes in the right spots
-8. [ ] Run `./convertToShadertoy`
+- [x] Figure out how materials will work to distinguish them
+- [x] Figure out how computing the BDRF will work

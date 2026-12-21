@@ -223,6 +223,8 @@ MapInfo map(const in Ray ray, NodeInfo rootNode, int skipNodeIndex) {
     return mapInfo;
 }
 
+#define FALLBACK 0
+
 // Run the ray marching (sphere tracing) algorithm
 HitInfo marchRay(const in Ray cameraRay) {
 
@@ -275,29 +277,32 @@ HitInfo marchRay(const in Ray cameraRay) {
             targetNodeInfo = testTargetNode(ray, targetNode, aabbRemainingDist);
     
             if (!targetNodeInfo.targetNodeIsValid) {
-                // ray.origin += ray.direction * (aabbRemainingDist + EPSILON);
-                // totalDistanceTravled += aabbRemainingDist + EPSILON;
+
+                #if (FALLBACK==0)
+                ray.origin += ray.direction * (aabbRemainingDist + EPSILON);
+                totalDistanceTravled += aabbRemainingDist + EPSILON;
     
                 // WARN: skipping targetNodeIndex can cause issues if only
                 // temporarly going through an aabb
-                // mappedSceneSDF = map(ray, rootNode, -2);
-                // if (mappedSceneSDF.dist >= FAR)
-                //     break;
+                mappedSceneSDF = map(ray, rootNode, -2);
+                if (mappedSceneSDF.dist >= FAR)
+                    break;
     
-                // aabbRemainingDist =
-                //     mappedSceneSDF.testBoundMax - mappedSceneSDF.testBoundMin;
-                // debug.tempFloat = aabbRemainingDist;
+                aabbRemainingDist =
+                    mappedSceneSDF.testBoundMax - mappedSceneSDF.testBoundMin;
+                debug.tempFloat = aabbRemainingDist;
                 
-                // // if (aabbEnterToExitDist < EPSILON) { debug.temp = true; break; }
-                // targetNode = mappedSceneSDF.closestNode;
+                // if (aabbEnterToExitDist < EPSILON) { debug.temp = true; break; }
+                targetNode = mappedSceneSDF.closestNode;
     
-                // // if (targetNode.index == targetNodeIndex) { debug.temp = true;
-                // // break; }
-                // targetNodeIndex = targetNode.index;
-    
+                // if (targetNode.index == targetNodeIndex) { debug.temp = true;
+                // break; }
+                targetNodeIndex = targetNode.index;
+                #endif
+                
                 stepLength = 0.0;
 
-                mapSceneOverride = true;
+                mapSceneOverride = FALLBACK == 1;
     
                 continue;
             }
@@ -334,68 +339,7 @@ HitInfo marchRay(const in Ray cameraRay) {
         }
     }
 
-    /*
-
-    Map vs. TargetNode
-
-    Map is a full-scene march - returning the distance of the closest node +
-    information about it TargetNode is a fancy evaluateSDF() function that just
-    evaluates the node given to it
-
-    The goal of the new alg. is to only waste time running map() whenever
-     \ there is no current target node. This will happen when:
-     \   a). It is the start of marchRay() and we have no scene info
-     \   b). The current targetNode has been invalidated (missed basically)
-
-    How we will check for missing target node is by some aabb bounds.
-
-    Once the ray has entered the aabb, it will keep marching until it either
-     \ hits or exits its bounds. Hit will be tested by epsilon as always, but
-     \ exit will be tested by basically an aabbMax. Assuming 1 primitive in
-     \ the scene - aabbMin & max will just be that node's aabb. However, if
-     \ there are at least 2 overlapping nodes - the aabb will become the
-     \ space between the two aabbs. This is to avoid skipping a node due to
-     \ it overlapping a target node.
-
-    The space between the 2 nodes will be the first and second closest aabbs
-     \ specifically between leafs (or sdfs). This information will be
-     \ returned by map().
-
-    Aside from skipping boxTests, assuming we keep the NodeInfo struct from
-     \ the selected leaf node (sdf), we can also skip the texture fetch.
-     \ Hypothetically, this will greatly reduce the total number of texture
-     \ fetches required to render the scene.
-
-
-    Setting up for march loop
-
-        1. Define structs & variables
-        2. Fetch rootNode for map() - may be replaced for simplicity or if
-         \ children become curr + 1, curr + 2
-        3. Find TargetNode by running map()
-
-    Traverse loop
-
-        1. Update rayOrigin
-        2. Get the targetNode's distance
-        3. Check the targetNode's valididy
-            a. If valid - Update totalDist & check for exit conds.
-            b. If not valid - Re-run map and get the new targetNode
-
-    Post loop
-
-        1. Return out the marching info
-
-    What's required from map():
-      - distance & materialID
-      - closest node
-      - targetDistNear
-      - targetDistFar
-
-    What's needed from testTargetNode
-      - distance & materialID
-      - targetNodeIsValid
-    */
+    
 
     return marchInfo;
 }
