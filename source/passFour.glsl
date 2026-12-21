@@ -306,15 +306,6 @@ HitInfo marchRay(const in Ray cameraRay) {
     
                 continue;
             }
-    
-            // Update the step length for next ittr
-            stepLength = targetNodeInfo.sdf.dist;
-    
-            // Add to the total travel distance
-            totalDistanceTravled += targetNodeInfo.sdf.dist;
-    
-            // Subtract the aabbRemainingDist
-            aabbRemainingDist -= stepLength;
         } else {
             mappedSceneSDF = map(ray, rootNode, -2);
 
@@ -404,9 +395,9 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
     // color += vec3(1.0 / totalBoxTestDebugRange, 0.0, float(debug.boxTests) <
     //     totalBoxTestDebugRange ? 0.0 : 1.0) * float(debug.boxTests);
-    // color += vec3(1.0 / totalStepsDebugRange, 0.0,
-    //               float(debug.stepsTaken) < totalStepsDebugRange ? 0.0 : 1.0) *
-    //          float(debug.stepsTaken);
+    color += vec3(1.0 / totalStepsDebugRange, 0.0,
+                  float(debug.stepsTaken) < totalStepsDebugRange ? 0.0 : 1.0) *
+             float(debug.stepsTaken);
     // color += vec3(1.0 / totalTextureFetchesDebugRange, 0.0,
     // float(debug.textureFetches) < totalTextureFetchesDebugRange ? 0.0 : 1.0)
     // * float(debug.textureFetches);
