@@ -3,19 +3,26 @@
 struct MapInfo {
     float dist;
     int materialID;
-
-    NodeInfo closestNode;
-
-    float testBoundMin;
-    float testBoundMax;
 };
 
-struct SDFTestInfo {
-    SDFInfo sdf;
-    bool targetNodeIsValid;
+struct TestLeafInfo {
+    int nodeIndex;
+    float boundingBoxMin;
+    float boundingBoxMax;
 };
 
-#define NODE_INDEX_STACK_SIZE 16
+#define NODE_INDEX_STACK_SIZE MAX_OPPERATIONS
+
+#define NODE_CACHE_LIMIT 4
+#define TEST_LEAF_INFO_ARRAY_SIZE MAX_SDFS
+
+int totalHitLeafNodes = 0;
+
+NodeInfo hitLeafNodeCache[NODE_CACHE_LIMIT];
+int hitLeafCachePointer = 0;
+
+TestLeafInfo hitLeafNodeIndexArray[TEST_LEAF_INFO_ARRAY_SIZE];
+int hitLeafIndexStackPointer = 0;
 
 SDFInfo evaluateSDF(Ray ray, NodeInfo node) {
     SDFInfo sdf;
@@ -37,45 +44,9 @@ SDFInfo evaluateSDF(Ray ray, NodeInfo node) {
     return sdf;
 }
 
-SDFTestInfo testTargetNode(Ray ray, NodeInfo targetNode,
-                           float maxTravelDistance) {
-    SDFTestInfo test;
-
-    SDFInfo sdfInfo = evaluateSDF(ray, targetNode);
-    test.sdf = sdfInfo;
-
-    test.targetNodeIsValid = sdfInfo.dist < maxTravelDistance;
-    return test;
-}
-
-float[4] Swap(float values[4], int a, int b) {
-    float temp = values[a];
-    values[a] = values[b];
-    values[b] = temp;
-
-    return values;
-}
-
-float[4] Sort4Ascending(float values[4]) {
-    if (values[0] > values[2])
-        values = Swap(values, 0, 2);
-    if (values[1] > values[3])
-        values = Swap(values, 1, 3);
-
-    if (values[0] > values[1])
-        values = Swap(values, 0, 1);
-    if (values[2] > values[3])
-        values = Swap(values, 2, 3);
-
-    if (values[1] > values[2])
-        values = Swap(values, 1, 2);
-
-    return values;
-}
-
 // Originally based on
 // https://github.com/sivansh11/bvh/blob/master/src/traversal.cpp
-MapInfo map(const in Ray ray, NodeInfo rootNode, int skipNodeIndex) {
+MapInfo map(const in Ray ray, NodeInfo rootNode) {
 
     // Define the structs
     MapInfo mapInfo;
@@ -85,14 +56,10 @@ MapInfo map(const in Ray ray, NodeInfo rootNode, int skipNodeIndex) {
     mapInfo.dist = FAR;
     mapInfo.materialID = 0;
 
-    mapInfo.testBoundMin = FAR;
-    mapInfo.testBoundMax = FAR;
-
     // Define the node stack
     int nodeIndexStack[NODE_INDEX_STACK_SIZE];
     int stackPointer = 0;
 
-    // TODO: add back a while loop exit instead of another branch
     while (true) {
 
         int leftNodeIndex = node.leftNodeIndex;
@@ -107,47 +74,9 @@ MapInfo map(const in Ray ray, NodeInfo rootNode, int skipNodeIndex) {
         vec2 aabbDistsRight =
             rayBoxIntersection(ray, childRight.aabbMin, childRight.aabbMax);
 
-        {
-            float oldTestBoundMin = mapInfo.testBoundMin;
-            float oldTestBoundMax = mapInfo.testBoundMax;
-
-            float minDistsArr[4] =
-                float[](childLeft.leaf ? aabbDistsLeft.x : FAR,
-                        childLeft.leaf ? aabbDistsLeft.y : FAR,
-                        childRight.leaf ? aabbDistsRight.x : FAR,
-                        childRight.leaf ? aabbDistsRight.y : FAR);
-
-            if (leftNodeIndex == skipNodeIndex) {
-                minDistsArr[0] = FAR;
-                minDistsArr[1] = FAR;
-            } else if (rightNodeIndex == skipNodeIndex) {
-                minDistsArr[2] = FAR;
-                minDistsArr[3] = FAR;
-            }
-
-            float sortedMinArr[] = Sort4Ascending(minDistsArr);
-
-            if (sortedMinArr[0] < mapInfo.testBoundMin)
-                mapInfo.testBoundMin = sortedMinArr[0];
-
-            if (mapInfo.testBoundMin == sortedMinArr[0]) {
-                if (oldTestBoundMin < sortedMinArr[1] &&
-                    oldTestBoundMin < mapInfo.testBoundMax) {
-                    mapInfo.testBoundMax = oldTestBoundMin;
-                } else if (oldTestBoundMin > sortedMinArr[1] &&
-                           sortedMinArr[1] < mapInfo.testBoundMax) {
-                    mapInfo.testBoundMax = sortedMinArr[1];
-                }
-            } else if (sortedMinArr[0] < mapInfo.testBoundMax) {
-                mapInfo.testBoundMax = sortedMinArr[0];
-            }
-        }
-
         // Create leaf test booleans
-        bool didLeftHitAndLeaf = aabbDistsLeft.x < FAR && childLeft.leaf &&
-                                 leftNodeIndex != skipNodeIndex;
-        bool didRightHitAndLeaf = aabbDistsRight.x < FAR && childRight.leaf &&
-                                  rightNodeIndex != skipNodeIndex;
+        bool didLeftHitAndLeaf = aabbDistsLeft.x < FAR && childLeft.leaf;
+        bool didRightHitAndLeaf = aabbDistsRight.x < FAR && childRight.leaf;
 
         SDFInfo closerSDF;
         NodeInfo closerNode;
@@ -162,25 +91,43 @@ MapInfo map(const in Ray ray, NodeInfo rootNode, int skipNodeIndex) {
 
             if (rightSDFCloser) {
                 closerNode = childRight;
+
             } else {
                 closerNode = childLeft;
             }
 
+            hitLeafNodeCache[hitLeafCachePointer++] = childLeft;
+            hitLeafNodeIndexArray[hitLeafIndexStackPointer++] =
+                TestLeafInfo(leftNodeIndex, aabbDistsLeft.x, aabbDistsLeft.y);
+
+            hitLeafNodeCache[hitLeafCachePointer++] = childRight;
+            hitLeafNodeIndexArray[hitLeafIndexStackPointer++] = TestLeafInfo(
+                rightNodeIndex, aabbDistsRight.x, aabbDistsRight.y);
             closerSDF.dist = rightSDFCloser ? rightSDF.dist : closerSDF.dist;
             closerSDF.materialID =
                 rightSDFCloser ? rightSDF.materialID : closerSDF.materialID;
+
+            totalHitLeafNodes += 2;
         } else if (didLeftHitAndLeaf) {
             closerSDF = evaluateSDF(ray, childLeft);
+
             closerNode = childLeft;
+            hitLeafNodeCache[hitLeafCachePointer++] = childLeft;
+
+            hitLeafNodeIndexArray[hitLeafIndexStackPointer++] =
+                TestLeafInfo(leftNodeIndex, aabbDistsLeft.x, aabbDistsLeft.y);
+
+            totalHitLeafNodes++;
         } else if (didRightHitAndLeaf) {
             closerSDF = evaluateSDF(ray, childRight);
+
             closerNode = childRight;
-        }
+            hitLeafNodeCache[hitLeafCachePointer++] = childRight;
 
-        bool chooseCurrentSDF = closerSDF.dist < mapInfo.dist;
+            hitLeafNodeIndexArray[hitLeafIndexStackPointer++] = TestLeafInfo(
+                rightNodeIndex, aabbDistsRight.x, aabbDistsRight.y);
 
-        if (chooseCurrentSDF) {
-            mapInfo.closestNode = closerNode;
+            totalHitLeafNodes++;
         }
 
         mapInfo.materialID = closerSDF.dist < mapInfo.dist
@@ -190,11 +137,8 @@ MapInfo map(const in Ray ray, NodeInfo rootNode, int skipNodeIndex) {
             closerSDF.dist < mapInfo.dist ? closerSDF.dist : mapInfo.dist;
 
         // Create opperation test booleans
-        bool didLeftHitAndNotLeaf = aabbDistsLeft.x < FAR && !childLeft.leaf &&
-                                    leftNodeIndex != skipNodeIndex;
-        bool didRightHitAndNotLeaf = aabbDistsRight.x < FAR &&
-                                     !childRight.leaf &&
-                                     rightNodeIndex != skipNodeIndex;
+        bool didLeftHitAndNotLeaf = aabbDistsLeft.x < FAR && !childLeft.leaf;
+        bool didRightHitAndNotLeaf = aabbDistsRight.x < FAR && !childRight.leaf;
 
         // Check for branches and set next node
         if (didLeftHitAndNotLeaf && didRightHitAndNotLeaf) {
@@ -223,44 +167,42 @@ MapInfo map(const in Ray ray, NodeInfo rootNode, int skipNodeIndex) {
     return mapInfo;
 }
 
-#define FALLBACK 0
-
 // Run the ray marching (sphere tracing) algorithm
 HitInfo marchRay(const in Ray cameraRay) {
 
     // Define the structs to be used
     Ray ray = cameraRay;
     HitInfo marchInfo;
+    MapInfo mappedSceneSDF;
 
     // Set default marching info
     marchInfo.hit = false;
     marchInfo.dist = 0.0;
     marchInfo.hitPosition = vec3(0.0);
 
-    float totalDistanceTravled = 0.0;
-
     // Fetch the root node
     NodeInfo rootNode = getNode(0, iChannel2);
+    if (rootNode.leaf) {
+        vec2 rootAABBTestDists =
+            rayBoxIntersection(ray, rootNode.aabbMin, rootNode.aabbMax);
+        if (rootAABBTestDists.x >= FAR)
+            return marchInfo;
 
-    MapInfo mappedSceneSDF = map(ray, rootNode, -2);
-    if (mappedSceneSDF.dist >= FAR)
-        return marchInfo;
+        hitLeafNodeCache[hitLeafCachePointer++] = rootNode;
+        hitLeafNodeIndexArray[hitLeafIndexStackPointer++] =
+            TestLeafInfo(0, rootAABBTestDists.x, rootAABBTestDists.y);
+        totalHitLeafNodes++;
 
-    NodeInfo targetNode = mappedSceneSDF.closestNode;
-    int targetNodeIndex = targetNode.index;
-    SDFTestInfo targetNodeInfo;
+    } else {
+        MapInfo mappedSceneSDF = map(ray, rootNode);
 
-    ray.origin += ray.direction * mappedSceneSDF.testBoundMin;
-    totalDistanceTravled += mappedSceneSDF.testBoundMin;
+        if (mappedSceneSDF.dist >= FAR)
+            return marchInfo;
+    }
 
-    float aabbRemainingDist =
-        mappedSceneSDF.testBoundMax - mappedSceneSDF.testBoundMin;
-
-    debug.tempFloat = -1.0;
-
-    float stepLength = 0.0;
-
-    bool mapSceneOverride = false;
+    // Set the inital stepLength and total distance by the first jump
+    float stepLength = mappedSceneSDF.dist;
+    float totalDistanceTravled = stepLength;
 
     // Loop until broken or max steps have been reached
     for (debug.stepsTaken = 0; debug.stepsTaken < MAX_STEPS_RAY_MARCHING;
@@ -268,51 +210,34 @@ HitInfo marchRay(const in Ray cameraRay) {
 
         ray.origin += ray.direction * stepLength;
 
-        if (!mapSceneOverride) {
+        SDFInfo closestSDF;
+        closestSDF.dist = FAR;
 
-            // Increase the ray by the step length
-            aabbRemainingDist -= stepLength;
-    
-            // Get the target node distance
-            targetNodeInfo = testTargetNode(ray, targetNode, aabbRemainingDist);
-    
-            if (!targetNodeInfo.targetNodeIsValid) {
+        for (int i = 0; i < totalHitLeafNodes; i++) {
 
-                #if (FALLBACK==0)
-                ray.origin += ray.direction * (aabbRemainingDist + EPSILON);
-                totalDistanceTravled += aabbRemainingDist + EPSILON;
-    
-                // WARN: skipping targetNodeIndex can cause issues if only
-                // temporarly going through an aabb
-                mappedSceneSDF = map(ray, rootNode, -2);
-                if (mappedSceneSDF.dist >= FAR)
-                    break;
-    
-                aabbRemainingDist =
-                    mappedSceneSDF.testBoundMax - mappedSceneSDF.testBoundMin;
-                debug.tempFloat = aabbRemainingDist;
-                
-                // if (aabbEnterToExitDist < EPSILON) { debug.temp = true; break; }
-                targetNode = mappedSceneSDF.closestNode;
-    
-                // if (targetNode.index == targetNodeIndex) { debug.temp = true;
-                // break; }
-                targetNodeIndex = targetNode.index;
-                #endif
-                
-                stepLength = 0.0;
+            // Get the current testNodeInfo
+            TestLeafInfo currentLeafInfo = hitLeafNodeIndexArray[i];
 
-                mapSceneOverride = FALLBACK == 1;
-    
+            // Validate the current testLeafNodeInfo
+            bool currentLeafOutBounds;
+
+            // Test against the current ray position
+            currentLeafOutBounds =
+                totalDistanceTravled > currentLeafInfo.boundingBoxMax;
+
+            if (currentLeafOutBounds)
                 continue;
-            }
-        } else {
-            mappedSceneSDF = map(ray, rootNode, -2);
 
+            // Fetch & Evaluate the current node
+            NodeInfo currentLeaf = hitLeafNodeCache[i];
+
+            SDFInfo currentSDF = evaluateSDF(ray, currentLeaf);
+
+            if (currentSDF.dist < closestSDF.dist)
+                closestSDF = currentSDF;
         }
-             
-        stepLength = mapSceneOverride ? mappedSceneSDF.dist : targetNodeInfo.sdf.dist;
 
+        stepLength = closestSDF.dist;
         totalDistanceTravled += stepLength;
 
         // Miss condition
@@ -325,12 +250,10 @@ HitInfo marchRay(const in Ray cameraRay) {
             marchInfo.hit = true;
             marchInfo.dist = totalDistanceTravled;
             marchInfo.hitPosition = ray.origin;
-            marchInfo.materialID = mapSceneOverride ? mappedSceneSDF.materialID : targetNodeInfo.sdf.materialID;
+            marchInfo.materialID = closestSDF.materialID;
             break;
         }
     }
-
-    
 
     return marchInfo;
 }
@@ -391,7 +314,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
     float totalBoxTestDebugRange = 20.0;
     float totalStepsDebugRange = 20.0;
-    float totalTextureFetchesDebugRange = 400.0;
+    float totalTextureFetchesDebugRange = 29.0;
 
     // color += vec3(1.0 / totalBoxTestDebugRange, 0.0, float(debug.boxTests) <
     //     totalBoxTestDebugRange ? 0.0 : 1.0) * float(debug.boxTests);

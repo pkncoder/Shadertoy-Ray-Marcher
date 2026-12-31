@@ -4,11 +4,8 @@
 #define BLUE vec3(0, 0, 1)
 #define PINK vec3(1, 0, 1)
 
-#define NODE_STRIDE 4
-
-#define OPPERATION_STACK_SIZE 16
-
-#define PIXEL_DATA_ARRAY_SIZE 128
+#define OPPERATION_STACK_SIZE MAX_OPPERATIONS
+#define PIXEL_DATA_ARRAY_SIZE ((MAX_SDFS + MAX_OPPERATIONS) * NODE_STRIDE)
 
 // Globals
 
@@ -268,6 +265,13 @@ SCENE(UNION(UNION(SPHERE(vec3(-1.5, 0.0, 4.0), 1.0, 4),
                   UNION(SPHERE(vec3(0.0, 0.0, 5.0), (1.0), 2),
                         SPHERE(vec3(0.6, 0.6, 4.4), 1.0, 0))),
             SPHERE(vec3(1.4, 1.6, 3.5), 0.4, 1)))
+
+// SCENE(
+//     UNION(
+//         SPHERE(vec3(0.0, 0.0, 5.0), 1.0, 0),
+//         SPHERE(vec3(100.0, 100.0, 100.0), 5.0, 0)
+//     )
+// )
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     if (iFrame == 0) {

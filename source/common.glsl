@@ -51,6 +51,12 @@ precision highp float;
 
 // ----------------- Definitions -----------------
 
+#define MAX_SDFS 16
+
+#define MAX_OPPERATIONS (MAX_SDFS / 2 - 1)
+
+#define NODE_STRIDE 4
+
 // ----------------- Numbers -----------------
 
 // PI
